@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en" >
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Image Resizer & Converter - Fixed Definitive</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.0/dist/jszip.min.js"></script>
+  <style>
+    #progressFill {
+      transition: width 0.3s ease;
+    }
+  </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col items-center p-4">
+
+  <h1 class="text-3xl font-bold mb-6 text-center">📷 Image Resizer & Converter (Fixed Definitive)</h1>
+
+  <div class="bg-white rounded-xl shadow-lg p-6 max-w-lg w-full">
+
+    <!-- File input hidden and outside drop area -->
+    <input type="file" id="upload" accept="image/*" multiple class="hidden" style="pointer-events:none;" />
+
+    <!-- Drop Area -->
+    <div id="drop-area" tabindex="0" 
+         class="border-4 border-dashed border-gray-400 rounded-lg p-6 mb-6 text-center cursor-default focus:outline-none focus:ring-2 focus:ring-blue-600">
+      <p class="text-gray-600 mb-2">Drag & Drop Images Here</p>
+      <p class="text-sm text-gray-400">(Or use the "Select Files" button below)</p>
+    </div>
+
+    <!-- Select Files Button -->
+    <button id="selectFilesBtn" class="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 focus:outline-none mb-6 w-full">
+      Select Files
+    </button>
+
+    <div id="previewContainer" class="grid grid-cols-3 gap-4 mb-6"></div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+      <div>
+        <label for="sizeSelect" class="block font-semibold mb-1">Select Size:</label>
+        <select id="sizeSelect" class="w-full border rounded px-3 py-2">
+          <option value="">Custom Size (enter below)</option>
+          <option value="320x240">320 × 240</option>
+          <option value="640x480">640 × 480</option>
+          <option value="800x600">800 × 600</option>
+          <option value="1024x768">1024 × 768</option>
+          <option value="1280x720">1280 × 720</option>
+          <option value="1920x1080">1920 × 1080</option>
+          <option value="2560x1440">2560 × 1440</option>
+        </select>
+      </div>
+
+      <div class="flex items-center mt-6 sm:mt-9">
+        <input type="checkbox" id="lockRatio" class="mr-2" checked />
+        <label for="lockRatio" class="font-semibold select-none">Lock Aspect Ratio</label>
+      </div>
+
+      <div>
+        <label for="widthInput" class="block font-semibold mb-1">Width (px):</label>
+        <input type="number" id="widthInput" placeholder="Width" min="1" class="w-full border rounded px-3 py-2" />
+      </div>
+
+      <div>
+        <label for="heightInput" class="block font-semibold mb-1">Height (px):</label>
+        <input type="number" id="heightInput" placeholder="Height" min="1" class="w-full border rounded px-3 py-2" />
+      </div>
+
+      <div>
+        <label for="formatSelect" class="block font-semibold mb-1">Output Format:</label>
+        <select id="formatSelect" class="w-full border rounded px-3 py-2">
+          <option value="image/png">PNG</option>
+          <option value="image/jpeg">JPEG</option>
+          <option value="image/webp">WebP</option>
+          <option value="image/bmp">BMP</option>
+          <option value="image/gif">GIF</option>
+        </select>
+      </div>
+    </div>
+
+    <button id="processBtn" class="w-full bg-blue-600 text-white font-semibold py-3 rounded hover:bg-blue-700 focus:outline-none mb-6" disabled>Resize & Convert</button>
+
+    <div id="progressBar" class="w-full h-5 bg-gray-300 rounded mb-6 hidden">
+      <div id="progressFill" class="h-5 bg-green-500 rounded w-0"></div>
+    </div>
+
+    <div id="downloadContainer" class="space-y-3"></div>
+
+  </div>
+
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.0/dist/jszip.min.js"></script>
+<script>
+  const dropArea = document.getElementById('drop-area');
+  const uploadInput = document.getElementById('upload');
+  const selectFilesBtn = document.getElementById('selectFilesBtn');
+  const previewContainer = document.getElementById('previewContainer');
+  const sizeSelect = document.getElementById('sizeSelect');
+  const widthInput = document.getElementById('widthInput');
+  const heightInput = document.getElementById('heightInput');
+  const lockRatio = document.getElementById('lockRatio');
+  const formatSelect = document.getElementById('formatSelect');
+  const processBtn = document.getElementById('processBtn');
+  const progressBar = document.getElementById('progressBar');
+  const progressFill = document.getElementById('progressFill');
+  const downloadContainer = document.getElementById('downloadContainer');
+
+  let images = [];
+  let originalAspectRatios = [];
+  let imagesReady = false;
+
+  function resetUI() {
+    previewContainer.innerHTML = '';
+    images = [];
+    originalAspectRatios = [];
+    widthInput.value = '';
+    heightInput.value = '';
+    sizeSelect.value = '';
+    downloadContainer.innerHTML = '';
+    progressBar.classList.add('hidden');
+    progressFill.style.width = '0%';
+    imagesReady = false;
+    processBtn.disabled = true;
+  }
+
+  function updatePreviews() {
+    previewContainer.innerHTML = '';
+    images.forEach((imgObj, idx) => {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'relative';
+
+      const imgEl = document.createElement('img');
+      imgEl.src = imgObj.src;
+      imgEl.alt = `Image ${idx + 1}`;
+      imgEl.className = 'rounded border w-full h-24 object-cover';
+
+      const removeBtn = document.createElement('button');
+      removeBtn.innerText = '✖';
+      removeBtn.title = 'Remove Image';
+      removeBtn.className = 'absolute top-1 right-1 bg-red-600 text-white rounded-full w-6 h-6 text-xs flex items-center justify-center cursor-pointer';
+      removeBtn.onclick = () => {
+        images.splice(idx, 1);
+        originalAspectRatios.splice(idx, 1);
+        updatePreviews();
+        if (images.length === 0) {
+          processBtn.disabled = true;
+          imagesReady = false;
+        }
+      };
+
+      wrapper.appendChild(imgEl);
+      wrapper.appendChild(removeBtn);
+      previewContainer.appendChild(wrapper);
+    });
+  }
+
+  function handleFiles(files) {
+    const fileArr = Array.from(files);
+    if (fileArr.length === 0) return;
+
+    imagesReady = false;
+    processBtn.disabled = true;
+
+    let loadedCount = 0;
+
+    fileArr.forEach(file => {
+      if (!file.type.startsWith('image/')) {
+        loadedCount++;
+        if (loadedCount === fileArr.length) enableProcessIfReady();
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = e => {
+        const img = new Image();
+        img.src = e.target.result;
+        img.onload = () => {
+          images.push(img);
+          originalAspectRatios.push(img.width / img.height);
+
+          if (!widthInput.value && !heightInput.value) {
+            widthInput.value = img.width;
+            heightInput.value = img.height;
+          }
+
+          loadedCount++;
+          updatePreviews();
+
+          if (loadedCount === fileArr.length) {
+            enableProcessIfReady();
+          }
+        };
+        img.onerror = () => {
+          loadedCount++;
+          if (loadedCount === fileArr.length) {
+            enableProcessIfReady();
+          }
+        };
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function enableProcessIfReady() {
+    imagesReady = true;
+    processBtn.disabled = images.length === 0;
+  }
+
+  // Drag & Drop events
+  dropArea.addEventListener('dragover', e => {
+    e.preventDefault();
+    dropArea.classList.add('bg-blue-100');
+  });
+
+  dropArea.addEventListener('dragleave', () => {
+    dropArea.classList.remove('bg-blue-100');
+  });
+
+  dropArea.addEventListener('drop', e => {
+    e.preventDefault();
+    dropArea.classList.remove('bg-blue-100');
+    if (e.dataTransfer.files && e.dataTransfer.files.length) {
+      handleFiles(e.dataTransfer.files);
+    }
+  });
+
+  // Trigger file input via Select Files button, resetting value first
+  selectFilesBtn.addEventListener('click', () => {
+    uploadInput.value = null;  // Reset to allow same file selection again
+    uploadInput.click();
+  });
+
+  uploadInput.addEventListener('change', e => {
+    if (e.target.files.length) {
+      handleFiles(e.target.files);
+    }
+  });
+
+  widthInput.addEventListener('input', () => {
+    if (lockRatio.checked && originalAspectRatios.length > 0) {
+      let ratio = originalAspectRatios[0];
+      if (widthInput.value && widthInput.value > 0) {
+        heightInput.value = Math.round(widthInput.value / ratio);
+      }
+    }
+  });
+
+  heightInput.addEventListener('input', () => {
+    if (lockRatio.checked && originalAspectRatios.length > 0) {
+      let ratio = originalAspectRatios[0];
+      if (heightInput.value && heightInput.value > 0) {
+        widthInput.value = Math.round(heightInput.value * ratio);
+      }
+    }
+  });
+
+  sizeSelect.addEventListener('change', () => {
+    if (!sizeSelect.value) return;
+    const [w, h] = sizeSelect.value.split('x').map(Number);
+    widthInput.value = w;
+    heightInput.value = h;
+  });
+
+  processBtn.addEventListener('click', async () => {
+    if (!imagesReady || images.length === 0) {
+      alert('Please upload at least one image and wait for them to load.');
+      return;
+    }
+
+    const outFormat = formatSelect.value;
+    let targetWidth = parseInt(widthInput.value);
+    let targetHeight = parseInt(heightInput.value);
+
+    if (!targetWidth || !targetHeight) {
+      alert('Please enter valid width and height.');
+      return;
+    }
+
+    progressBar.classList.remove('hidden');
+    progressFill.style.width = '0%';
+    downloadContainer.innerHTML = '';
+
+    if (images.length === 1) {
+      const img = images[0];
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      const btn = document.createElement('button');
+      btn.textContent = 'Download Image';
+      btn.className = 'w-full bg-green-600 text-white rounded py-2 hover:bg-green-700 focus:outline-none';
+      btn.disabled = true;
+
+      canvas.toBlob(blob => {
+        const url = URL.createObjectURL(blob);
+        btn.disabled = false;
+        btn.addEventListener('click', () => {
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `resized_image.${outFormat.split('/')[1]}`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+        });
+      }, outFormat);
+
+      downloadContainer.appendChild(btn);
+      progressFill.style.width = '100%';
+
+    } else {
+      const zip = new JSZip();
+
+      for (let i = 0; i < images.length; i++) {
+        const img = images[i];
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, outFormat));
+        zip.file(`resized_image_${i + 1}.${outFormat.split('/')[1]}`, blob);
+
+        progressFill.style.width = `${Math.round(((i + 1) / images.length) * 100)}%`;
+      }
+
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+
+      const btn = document.createElement('button');
+      btn.textContent = 'Download All Images (ZIP)';
+      btn.className = 'w-full bg-purple-600 text-white rounded py-2 hover:bg-purple-700 focus:outline-none';
+      btn.addEventListener('click', () => {
+        const url = URL.createObjectURL(zipBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'resized_images.zip';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      });
+
+      downloadContainer.appendChild(btn);
+    }
+  });
+</script>
+</body>
+</html>
